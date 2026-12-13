@@ -1,0 +1,1142 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>AUFIS | Chennai Flood Risk Dashboard</title>
+
+    <!-- Existing MapLibre CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+
+    <!-- Existing Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <style>
+        /* ==============================
+           ORIGINAL AUFIS STYLES
+        ============================== */
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            overflow: hidden;
+            background: #eaf0f5;
+        }
+
+        /* MAP */
+
+        #map {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* TOP HEADER */
+
+        .header {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: calc(100% - 40px);
+            max-width: 1250px;
+            padding: 16px 23px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: rgba(15, 29, 52, 0.96);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 15px;
+            color: white;
+            z-index: 10;
+            box-shadow: 0 8px 30px rgba(0, 0, 0, 0.18);
+            backdrop-filter: blur(12px);
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 13px;
+        }
+
+        .brand-icon {
+            width: 43px;
+            height: 43px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: linear-gradient(135deg, #16b99a, #258bd4);
+            border-radius: 12px;
+            font-size: 23px;
+        }
+
+        .brand-title {
+            font-size: 20px;
+            font-weight: 800;
+            letter-spacing: 1px;
+        }
+
+        .brand-subtitle {
+            margin-top: 4px;
+            font-size: 9px;
+            letter-spacing: 1.5px;
+            color: #b8c6d9;
+        }
+
+        .header-right {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .location-label {
+            color: #d5e2f2;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .live-indicator {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 9px 13px;
+            border-radius: 30px;
+            background: rgba(255, 255, 255, 0.09);
+            color: #d9f8ed;
+            font-size: 11px;
+            font-weight: 600;
+        }
+
+        .live-dot {
+            width: 8px;
+            height: 8px;
+            background: #24d49b;
+            border-radius: 50%;
+            box-shadow: 0 0 9px #24d49b;
+        }
+
+        /* LEGEND */
+
+        #legend {
+            position: absolute;
+            bottom: 28px;
+            left: 25px;
+            width: 265px;
+            background: rgba(255, 255, 255, 0.96);
+            padding: 19px 20px;
+            border-radius: 15px;
+            font-size: 12px;
+            z-index: 10;
+            box-shadow: 0 8px 30px rgba(22, 40, 65, 0.14);
+            border: 1px solid rgba(255, 255, 255, 0.8);
+            backdrop-filter: blur(12px);
+        }
+
+        .legend-title {
+            font-size: 14px;
+            font-weight: 800;
+            color: #17243a;
+            margin-bottom: 17px;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin: 15px 0;
+            color: #344258;
+            font-weight: 600;
+        }
+
+        .dot {
+            display: inline-block;
+            width: 25px;
+            height: 5px;
+            border-radius: 10px;
+            flex-shrink: 0;
+        }
+
+        .legend-description {
+            font-size: 10px;
+            font-weight: 400;
+            color: #8390a2;
+            margin-top: 3px;
+        }
+
+        .legend-divider {
+            height: 1px;
+            background: #edf0f5;
+            margin: 14px 0;
+        }
+
+        .legend-footer {
+            color: #8491a3;
+            font-size: 10px;
+            line-height: 1.6;
+        }
+
+        /* MAP INFORMATION */
+
+        .map-info {
+            position: absolute;
+            top: 112px;
+            left: 25px;
+            z-index: 5;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 12px 16px;
+            border-radius: 11px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08);
+            font-size: 11px;
+            color: #68768a;
+        }
+
+        .map-info strong {
+            display: block;
+            color: #17243a;
+            font-size: 13px;
+            margin-bottom: 4px;
+        }
+
+        /* LOADING MESSAGE */
+
+        .loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(15, 29, 52, 0.94);
+            color: white;
+            padding: 17px 25px;
+            border-radius: 12px;
+            z-index: 20;
+            font-size: 12px;
+            box-shadow: 0 8px 25px rgba(0, 0, 0, 0.2);
+        }
+
+        .loading.hidden {
+            display: none;
+        }
+
+        /* ==============================
+           ADDITIONAL HAMBURGER COMPONENTS
+           These styles do not modify the map.
+        ============================== */
+
+        .hamburger-button {
+            position: absolute;
+            top: 22px;
+            left: 22px;
+            z-index: 40;
+            width: 48px;
+            height: 48px;
+            border: none;
+            border-radius: 12px;
+            background: #0f1d34;
+            color: white;
+            font-size: 25px;
+            cursor: pointer;
+            box-shadow: 0 5px 18px rgba(0, 0, 0, 0.2);
+        }
+
+        .hamburger-button:hover {
+            background: #1d3556;
+        }
+
+        .drawer-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.35);
+            z-index: 49;
+        }
+
+        .drawer-overlay.open {
+            display: block;
+        }
+
+        .authority-drawer {
+            position: fixed;
+            top: 0;
+            left: -310px;
+            width: 290px;
+            height: 100%;
+            background: #0f1d34;
+            color: white;
+            z-index: 50;
+            padding: 25px 18px;
+            transition: left 0.25s ease;
+            box-shadow: 8px 0 25px rgba(0, 0, 0, 0.2);
+            overflow-y: auto;
+        }
+
+        .authority-drawer.open {
+            left: 0;
+        }
+
+        .drawer-heading {
+            font-size: 19px;
+            font-weight: 800;
+            margin: 12px 0 7px;
+        }
+
+        .drawer-subtitle {
+            color: #aebbd0;
+            font-size: 11px;
+            margin-bottom: 30px;
+        }
+
+        .drawer-close {
+            float: right;
+            border: none;
+            background: transparent;
+            color: white;
+            font-size: 25px;
+            cursor: pointer;
+        }
+
+        .drawer-link {
+            display: block;
+            width: 100%;
+            padding: 15px;
+            margin: 10px 0;
+            border: none;
+            border-radius: 9px;
+            background: rgba(255, 255, 255, 0.08);
+            color: white;
+            text-align: left;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .drawer-link:hover {
+            background: #258bd4;
+        }
+
+        .drawer-link span {
+            margin-right: 10px;
+        }
+
+        /* PANELS */
+
+        .authority-panel {
+            display: none;
+            position: fixed;
+            top: 90px;
+            right: 25px;
+            width: min(520px, calc(100% - 40px));
+            max-height: calc(100vh - 120px);
+            overflow-y: auto;
+            padding: 22px;
+            background: rgba(255, 255, 255, 0.98);
+            border-radius: 15px;
+            z-index: 35;
+            box-shadow: 0 8px 30px rgba(22, 40, 65, 0.2);
+        }
+
+        .authority-panel.active {
+            display: block;
+        }
+
+        .panel-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 18px;
+        }
+
+        .panel-header h2 {
+            color: #17243a;
+            font-size: 18px;
+        }
+
+        .panel-close {
+            border: none;
+            background: transparent;
+            color: #536174;
+            font-size: 25px;
+            cursor: pointer;
+        }
+
+        .panel-status {
+            margin: 12px 0;
+            font-size: 12px;
+            color: #536174;
+            line-height: 1.5;
+        }
+
+        .citizen-record {
+            padding: 14px;
+            margin: 10px 0;
+            background: #f3f6fa;
+            border: 1px solid #e4eaf1;
+            border-radius: 10px;
+            color: #344258;
+            font-size: 12px;
+            line-height: 1.7;
+            overflow-wrap: anywhere;
+        }
+
+        .citizen-record strong {
+            color: #17243a;
+        }
+
+        .panel-label {
+            display: block;
+            margin: 14px 0 6px;
+            color: #344258;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .panel-input,
+        .panel-select,
+        .panel-textarea {
+            width: 100%;
+            padding: 11px;
+            border: 1px solid #d5dce6;
+            border-radius: 8px;
+            background: white;
+            color: #17243a;
+            font-family: inherit;
+            font-size: 13px;
+            outline: none;
+        }
+
+        .panel-input:focus,
+        .panel-select:focus,
+        .panel-textarea:focus {
+            border-color: #258bd4;
+        }
+
+        .panel-textarea {
+            min-height: 110px;
+            resize: vertical;
+        }
+
+        .panel-button {
+            width: 100%;
+            margin-top: 16px;
+            padding: 12px;
+            border: none;
+            border-radius: 8px;
+            background: #1679bd;
+            color: white;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .panel-button:hover {
+            background: #105f96;
+        }
+
+        .panel-button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+        .empty-message {
+            padding: 20px 10px;
+            color: #8390a2;
+            text-align: center;
+            font-size: 12px;
+        }
+
+        /* RESPONSIVE DESIGN */
+
+        @media (max-width: 650px) {
+            .header {
+                top: 10px;
+                width: calc(100% - 20px);
+                padding: 12px;
+            }
+
+            .brand-icon {
+                width: 36px;
+                height: 36px;
+                font-size: 19px;
+            }
+
+            .brand-title {
+                font-size: 16px;
+            }
+
+            .brand-subtitle {
+                font-size: 7px;
+                letter-spacing: 0.8px;
+            }
+
+            .location-label {
+                display: none;
+            }
+
+            .live-indicator {
+                padding: 8px;
+                font-size: 9px;
+            }
+
+            #legend {
+                bottom: 15px;
+                left: 12px;
+                width: 230px;
+                padding: 15px;
+            }
+
+            .map-info {
+                top: 90px;
+                left: 12px;
+            }
+
+            .hamburger-button {
+                top: 90px;
+                left: 12px;
+                width: 43px;
+                height: 43px;
+            }
+
+            .authority-panel {
+                top: 145px;
+                right: 10px;
+                width: calc(100% - 20px);
+                max-height: calc(100vh - 165px);
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- EXISTING FULL SCREEN MAP: UNCHANGED -->
+    <div id="map"></div>
+
+    <!-- EXISTING HEADER: UNCHANGED -->
+    <header class="header">
+
+        <div class="brand">
+            <div class="brand-icon">🌊</div>
+
+            <div>
+                <div class="brand-title">AUFIS</div>
+                <div class="brand-subtitle">
+                    ADAPTIVE URBAN FLOOD INTELLIGENCE SYSTEM
+                </div>
+            </div>
+        </div>
+
+        <div class="header-right">
+            <div class="location-label">
+                CHENNAI, TAMIL NADU
+            </div>
+
+            <div class="live-indicator">
+                <span class="live-dot"></span>
+                FLOOD MONITORING
+            </div>
+        </div>
+
+    </header>
+
+    <!-- NEW HAMBURGER BUTTON -->
+    <button class="hamburger-button" id="hamburgerButton" onclick="toggleDrawer()" aria-label="Open authority menu">
+        ☰
+    </button>
+
+    <!-- NEW DRAWER BACKGROUND -->
+    <div class="drawer-overlay" id="drawerOverlay" onclick="closeDrawer()">
+    </div>
+
+    <!-- NEW AUTHORITY DRAWER -->
+    <aside class="authority-drawer" id="authorityDrawer">
+
+        <button class="drawer-close" onclick="closeDrawer()" aria-label="Close menu">
+            ×
+        </button>
+
+        <div class="drawer-heading">AUFIS Authority</div>
+        <div class="drawer-subtitle">
+            Chennai Flood Intelligence Dashboard
+        </div>
+
+        <button class="drawer-link" onclick="showMap()">
+            <span>🗺️</span> Live Flood Map
+        </button>
+
+        <button class="drawer-link" onclick="showPage('sos')">
+            <span>🚨</span> SOS Received
+        </button>
+
+        <button class="drawer-link" onclick="showPage('reports')">
+            <span>📋</span> Reports Received
+        </button>
+
+        <button class="drawer-link" onclick="showPage('alert')">
+            <span>📢</span> Send Alert
+        </button>
+
+        <button class="drawer-link" onclick="logout()">
+            <span>↪</span> Logout
+        </button>
+
+    </aside>
+
+    <!-- EXISTING MAP INFORMATION: UNCHANGED -->
+    <div class="map-info">
+        <strong>Chennai Flood Risk Map</strong>
+        Street-level flood monitoring and risk visualization
+    </div>
+
+    <!-- EXISTING FLOOD LEGEND: UNCHANGED -->
+    <div id="legend">
+
+        <div class="legend-title">
+            Flood Classification
+        </div>
+
+        <div class="legend-item">
+            <span class="dot" style="background:#e74c3c"></span>
+            <div>
+                Flood Risk Within 15 Min
+                <div class="legend-description">
+                    Predicted high-risk road segments
+                </div>
+            </div>
+        </div>
+
+        <div class="legend-item">
+            <span class="dot" style="background:#3498db"></span>
+            <div>
+                Currently Waterlogged
+                <div class="legend-description">
+                    Currently detected waterlogged roads
+                </div>
+            </div>
+        </div>
+
+        <div class="legend-item">
+            <span class="dot" style="background:#95a5a6"></span>
+            <div>
+                Normal
+                <div class="legend-description">
+                    No significant flood risk identified
+                </div>
+            </div>
+        </div>
+
+        <div class="legend-divider"></div>
+
+        <div class="legend-footer">
+            Data sources: Sentinel-1 SAR, rainfall,
+            elevation, drainage and road network.
+        </div>
+
+    </div>
+
+    <!-- EXISTING LOADING INDICATOR: UNCHANGED -->
+    <div class="loading" id="loading">
+        Loading Chennai flood data...
+    </div>
+
+
+    <!-- ==========================================
+         NEW SOS RECEIVED PANEL
+    =========================================== -->
+
+    <section class="authority-panel" id="sos-view">
+
+        <div class="panel-header">
+            <h2>🚨 SOS Requests Received</h2>
+            <button class="panel-close" onclick="showMap()">×</button>
+        </div>
+
+        <div id="sos-status" class="panel-status">
+            Loading SOS requests...
+        </div>
+
+        <div id="sos-list"></div>
+
+        <button class="panel-button" onclick="loadSOS()">
+            Refresh SOS Requests
+        </button>
+
+    </section>
+
+
+    <!-- ==========================================
+         NEW CITIZEN REPORTS PANEL
+    =========================================== -->
+
+    <section class="authority-panel" id="reports-view">
+
+        <div class="panel-header">
+            <h2>📋 Citizen Flood Reports</h2>
+            <button class="panel-close" onclick="showMap()">×</button>
+        </div>
+
+        <div id="reports-status" class="panel-status">
+            Loading citizen reports...
+        </div>
+
+        <div id="reports-list"></div>
+
+        <button class="panel-button" onclick="loadReports()">
+            Refresh Reports
+        </button>
+
+    </section>
+
+
+    <!-- ==========================================
+         NEW SEND ALERT PANEL
+    =========================================== -->
+
+    <section class="authority-panel" id="alert-view">
+
+        <div class="panel-header">
+            <h2>📢 Send Emergency Alert</h2>
+            <button class="panel-close" onclick="showMap()">×</button>
+        </div>
+
+        <form id="alertForm">
+
+            <label class="panel-label" for="assemblySelect">
+                Select Assembly Constituency
+            </label>
+
+            <select class="panel-select" id="assemblySelect" required>
+                <option value="">Loading assemblies...</option>
+            </select>
+
+            <label class="panel-label" for="phone">
+                Mobile Number
+            </label>
+
+            <input class="panel-input" type="tel" id="phone" placeholder="Enter mobile number" pattern="[0-9]{10}"
+                maxlength="10" required>
+
+            <label class="panel-label" for="alertMsg">
+                Emergency Message
+            </label>
+
+            <textarea class="panel-textarea" id="alertMsg"
+                placeholder="Enter flood warning or emergency instructions..." required></textarea>
+
+            <button class="panel-button" type="submit" id="sendAlertButton">
+                Send Alert
+            </button>
+
+        </form>
+
+        <div id="alertStatus" class="panel-status" aria-live="polite"></div>
+
+    </section>
+
+
+    <!-- EXISTING MAPLIBRE SCRIPT: UNCHANGED -->
+    <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+
+    <!-- EXISTING MAPLIBRE CHECK: UNCHANGED -->
+    <script>
+        if (typeof maplibregl === "undefined") {
+            console.error("MapLibre failed to load. Check your internet connection or CDN access.");
+
+            document.getElementById("loading").textContent =
+                "Map library failed to load. Please check your internet connection.";
+        } else {
+            console.log("MapLibre loaded successfully.");
+        }
+    </script>
+
+    <!-- EXISTING AUFIS MAP APPLICATION: UNCHANGED -->
+    <script src="/app.js"></script>
+
+
+    <!-- ==========================================
+         NEW AUTHORITY PANEL JAVASCRIPT
+         Does not modify the map logic in app.js.
+    =========================================== -->
+
+    <script>
+        // ---------------------------------------
+        // AUTHORITY ACCESS CHECK
+        // ---------------------------------------
+
+        if (localStorage.getItem("role") !== "authority") {
+            window.location.replace("/login");
+        }
+
+        function AUTH() {
+            return {
+                "X-User": localStorage.getItem("user") || "",
+                "X-Role": "authority"
+            };
+        }
+
+        // ---------------------------------------
+        // DRAWER FUNCTIONS
+        // ---------------------------------------
+
+        function toggleDrawer() {
+            document.getElementById("authorityDrawer")
+                .classList.toggle("open");
+
+            document.getElementById("drawerOverlay")
+                .classList.toggle("open");
+        }
+
+        function closeDrawer() {
+            document.getElementById("authorityDrawer")
+                .classList.remove("open");
+
+            document.getElementById("drawerOverlay")
+                .classList.remove("open");
+        }
+
+        function hideAllPanels() {
+            document.querySelectorAll(".authority-panel")
+                .forEach(panel => panel.classList.remove("active"));
+        }
+
+        function showMap() {
+            closeDrawer();
+            hideAllPanels();
+
+            // The existing map remains active.
+            // Resize only if the map instance is exposed globally.
+            if (window.map && typeof window.map.resize === "function") {
+                setTimeout(() => window.map.resize(), 100);
+            }
+        }
+
+        function showPage(page) {
+            closeDrawer();
+            hideAllPanels();
+
+            const panel = document.getElementById(page + "-view");
+
+            if (!panel) return;
+
+            panel.classList.add("active");
+
+            if (page === "sos") {
+                loadSOS();
+            }
+
+            if (page === "reports") {
+                loadReports();
+            }
+
+            if (page === "alert") {
+                loadAssemblies();
+            }
+        }
+
+        function logout() {
+            localStorage.removeItem("user");
+            localStorage.removeItem("role");
+            window.location.replace("/login");
+        }
+
+        // ---------------------------------------
+        // API RESPONSE HANDLER
+        // ---------------------------------------
+
+        async function readResponse(response) {
+            let data;
+
+            try {
+                data = await response.json();
+            } catch {
+                throw new Error("The server returned an invalid response.");
+            }
+
+            if (!response.ok) {
+                throw new Error(
+                    data.detail || data.message || "Request failed."
+                );
+            }
+
+            return data;
+        }
+
+        function setStatus(elementId, message, isError = false) {
+            const element = document.getElementById(elementId);
+
+            element.textContent = message;
+            element.style.color = isError ? "#d63031" : "#536174";
+        }
+
+        // ---------------------------------------
+        // SAFE CITIZEN RECORD CREATION
+        // ---------------------------------------
+
+        function createRecord(label, value) {
+            const line = document.createElement("div");
+
+            const strong = document.createElement("strong");
+            strong.textContent = label + ": ";
+
+            const text = document.createElement("span");
+            text.textContent =
+                value === null || value === undefined || value === ""
+                    ? "Not available"
+                    : String(value);
+
+            line.appendChild(strong);
+            line.appendChild(text);
+
+            return line;
+        }
+
+        function createCitizenCard(record, type) {
+            const card = document.createElement("div");
+            card.className = "citizen-record";
+
+            if (type === "sos") {
+                card.appendChild(createRecord("Request ID", record.id));
+                card.appendChild(createRecord("Citizen", record.citizen));
+                card.appendChild(createRecord("Assembly", record.assembly));
+                card.appendChild(createRecord("Latitude", record.lat));
+                card.appendChild(createRecord("Longitude", record.lon));
+                card.appendChild(createRecord("Time", record.time));
+                card.appendChild(createRecord("Status", record.status));
+            } else {
+                card.appendChild(createRecord("Report ID", record.id));
+                card.appendChild(createRecord("Citizen", record.citizen));
+                card.appendChild(createRecord("Assembly", record.assembly));
+                card.appendChild(createRecord("Report", record.text));
+                card.appendChild(createRecord("Time", record.time));
+                card.appendChild(createRecord("Status", record.status));
+            }
+
+            return card;
+        }
+
+        function displayRecords(containerId, records, type) {
+            const container = document.getElementById(containerId);
+            container.replaceChildren();
+
+            if (!Array.isArray(records) || records.length === 0) {
+                const empty = document.createElement("div");
+                empty.className = "empty-message";
+                empty.textContent = "No records received yet.";
+                container.appendChild(empty);
+                return;
+            }
+
+            records.forEach(record => {
+                container.appendChild(createCitizenCard(record, type));
+            });
+        }
+
+        // ---------------------------------------
+        // LOAD SOS REQUESTS FROM CITIZEN PORTAL
+        // ---------------------------------------
+
+        async function loadSOS() {
+            setStatus("sos-status", "Loading SOS requests...");
+
+            try {
+                const response = await fetch("/api/authority/sos", {
+                    method: "GET",
+                    headers: AUTH(),
+                    cache: "no-store"
+                });
+
+                const data = await readResponse(response);
+
+                displayRecords("sos-list", data, "sos");
+
+                setStatus(
+                    "sos-status",
+                    `${data.length} SOS request(s) received.`
+                );
+
+            } catch (error) {
+                setStatus("sos-status", error.message, true);
+                displayRecords("sos-list", [], "sos");
+            }
+        }
+
+        // ---------------------------------------
+        // LOAD CITIZEN FLOOD REPORTS
+        // ---------------------------------------
+
+        async function loadReports() {
+            setStatus("reports-status", "Loading citizen reports...");
+
+            try {
+                const response = await fetch("/api/authority/reports", {
+                    method: "GET",
+                    headers: AUTH(),
+                    cache: "no-store"
+                });
+
+                const data = await readResponse(response);
+
+                displayRecords("reports-list", data, "reports");
+
+                setStatus(
+                    "reports-status",
+                    `${data.length} citizen report(s) received.`
+                );
+
+            } catch (error) {
+                setStatus("reports-status", error.message, true);
+                displayRecords("reports-list", [], "reports");
+            }
+        }
+
+        // ---------------------------------------
+        // LOAD ASSEMBLY CONSTITUENCIES
+        // ---------------------------------------
+
+        let assembliesLoaded = false;
+
+        async function loadAssemblies() {
+            if (assembliesLoaded) return;
+
+            const select = document.getElementById("assemblySelect");
+
+            select.replaceChildren();
+
+            const loadingOption = document.createElement("option");
+            loadingOption.value = "";
+            loadingOption.textContent = "Loading assemblies...";
+            select.appendChild(loadingOption);
+
+            try {
+                const response = await fetch("/api/assemblies", {
+                    headers: AUTH(),
+                    cache: "no-store"
+                });
+
+                const data = await readResponse(response);
+
+                if (!Array.isArray(data) || data.length === 0) {
+                    throw new Error("No assembly constituencies available.");
+                }
+
+                select.replaceChildren();
+
+                const defaultOption = document.createElement("option");
+                defaultOption.value = "";
+                defaultOption.textContent = "Select Assembly";
+                select.appendChild(defaultOption);
+
+                data.forEach(assembly => {
+                    const option = document.createElement("option");
+                    option.value = assembly;
+                    option.textContent = assembly;
+                    select.appendChild(option);
+                });
+
+                assembliesLoaded = true;
+
+            } catch (error) {
+                select.replaceChildren();
+
+                const errorOption = document.createElement("option");
+                errorOption.value = "";
+                errorOption.textContent = "Unable to load assemblies";
+                select.appendChild(errorOption);
+
+                setStatus("alertStatus", error.message, true);
+            }
+        }
+
+        // ---------------------------------------
+        // SEND ALERT
+        // ---------------------------------------
+
+        document.getElementById("alertForm")
+            .addEventListener("submit", async function (event) {
+
+                event.preventDefault();
+
+                const assembly =
+                    document.getElementById("assemblySelect").value;
+
+                const phone =
+                    document.getElementById("phone").value.trim();
+
+                const message =
+                    document.getElementById("alertMsg").value.trim();
+
+                const button =
+                    document.getElementById("sendAlertButton");
+
+                if (!assembly || !phone || !message) {
+                    setStatus(
+                        "alertStatus",
+                        "Please fill in all fields.",
+                        true
+                    );
+                    return;
+                }
+
+                if (!/^[0-9]{10}$/.test(phone)) {
+                    setStatus(
+                        "alertStatus",
+                        "Enter a valid 10-digit mobile number.",
+                        true
+                    );
+                    return;
+                }
+
+                button.disabled = true;
+                button.textContent = "Sending...";
+
+                setStatus("alertStatus", "Sending emergency alert...");
+
+                try {
+                    const response = await fetch(
+                        "/api/authority/send-alert",
+                        {
+                            method: "POST",
+                            headers: {
+                                ...AUTH(),
+                                "Content-Type": "application/json"
+                            },
+                            body: JSON.stringify({
+                                assembly: assembly,
+                                phone: phone,
+                                message: message
+                            })
+                        }
+                    );
+
+                    const result = await readResponse(response);
+
+                    setStatus(
+                        "alertStatus",
+                        result.message || "Alert request submitted successfully."
+                    );
+
+                    document.getElementById("alertMsg").value = "";
+
+                } catch (error) {
+                    setStatus("alertStatus", error.message, true);
+
+                } finally {
+                    button.disabled = false;
+                    button.textContent = "Send Alert";
+                }
+            });
+
+    </script>
+
+</body>
+
+</html>

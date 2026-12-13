@@ -1,0 +1,13 @@
+fastapi
+uvicorn[standard]
+apscheduler
+python-dotenv
+requests
+numpy
+pandas
+geopandas
+shapely
+pyproj
+rasterio
+earthengine-api
+osmnx

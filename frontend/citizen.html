@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Citizen — Chennai Flood</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+
+<body>
+    <div class="topbar">
+        <span class="title">Citizen Portal</span>
+        <button class="icon-btn" type="button" onclick="logout()">Logout ⎋</button>
+    </div>
+
+    <!-- Assembly information and inbox -->
+    <div class="card" style="margin-top:80px">
+        <h2>📢 Alerts for your assembly</h2>
+        <p>Your assembly: <b id="myAssembly">Checking GPS...</b></p>
+        <p id="locationStatus" style="font-size:13px;color:#667">
+            Checking your location...
+        </p>
+        <div id="inbox" aria-live="polite">Loading alerts...</div>
+    </div>
+
+    <!-- SOS -->
+    <div class="card">
+        <h2>🆘 Send SOS</h2>
+        <p style="font-size:13px;color:#667">
+            Your current GPS location will be shared with the authority.
+        </p>
+        <button class="primary" id="sosButton" type="button" onclick="sendSOS()">
+            Send SOS with my location
+        </button>
+        <p id="sosStatus" style="font-size:13px" aria-live="polite"></p>
+    </div>
+
+    <!-- Report -->
+    <div class="card">
+        <h2>📄 Report an issue</h2>
+
+        <label for="reportAssembly">Your assigned assembly</label>
+        <select id="reportAssembly" disabled>
+            <option value="">Waiting for GPS location...</option>
+        </select>
+
+        <label for="reportText">Report</label>
+        <textarea id="reportText" rows="4" maxlength="3000"
+            placeholder="Describe the flooding / waterlogging..."></textarea>
+
+        <button class="primary" id="reportButton" type="button" onclick="sendReport()">
+            Submit Report
+        </button>
+
+        <p id="reportStatus" style="font-size:13px" aria-live="polite"></p>
+    </div>
+
+    <script>
+        "use strict";
+
+        // =================================================
+        // SESSION CHECK
+        // =================================================
+
+        if (localStorage.getItem("role") !== "citizen") {
+            window.location.replace("login.html");
+        }
+
+        const API_HEADERS = () => ({
+            "X-User": localStorage.getItem("user") || "",
+            "X-Role": "citizen"
+        });
+
+        let assignedAssembly = null;
+        let currentPosition = null;
+        let locationRequestInProgress = false;
+
+        function logout() {
+            localStorage.removeItem("user");
+            localStorage.removeItem("role");
+            window.location.replace("login.html");
+        }
+
+
+        // =================================================
+        // API HELPERS
+        // =================================================
+
+        async function readResponse(response) {
+            let data = {};
+
+            try {
+                data = await response.json();
+            } catch {
+                data = {};
+            }
+
+            if (!response.ok) {
+                throw new Error(
+                    data.detail || data.message || `Request failed (${response.status})`
+                );
+            }
+
+            return data;
+        }
+
+        function setStatus(id, message, isError = false) {
+            const element = document.getElementById(id);
+            element.textContent = message;
+            element.style.color = isError ? "#c0392b" : "#2a8";
+        }
+
+
+        // =================================================
+        // GPS LOCATION
+        // =================================================
+
+        function getGPSPosition() {
+            return new Promise((resolve, reject) => {
+                if (!navigator.geolocation) {
+                    reject(new Error("Geolocation is not supported by this browser."));
+                    return;
+                }
+
+                navigator.geolocation.getCurrentPosition(
+                    resolve,
+                    error => {
+                        let message = "Unable to obtain your GPS location.";
+
+                        if (error.code === error.PERMISSION_DENIED) {
+                            message = "Location permission was denied. Please allow location access.";
+                        } else if (error.code === error.POSITION_UNAVAILABLE) {
+                            message = "Your current location is unavailable.";
+                        } else if (error.code === error.TIMEOUT) {
+                            message = "GPS request timed out. Please try again.";
+                        }
+
+                        reject(new Error(message));
+                    },
+                    {
+                        enableHighAccuracy: true,
+                        timeout: 15000,
+                        maximumAge: 60000
+                    }
+                );
+            });
+        }
+
+        async function updateGPSLocation() {
+            if (locationRequestInProgress) return;
+
+            locationRequestInProgress = true;
+
+            try {
+                document.getElementById("locationStatus").textContent =
+                    "Requesting GPS permission...";
+
+                const position = await getGPSPosition();
+
+                currentPosition = {
+                    lat: position.coords.latitude,
+                    lon: position.coords.longitude
+                };
+
+                const response = await fetch("/api/citizen/location", {
+                    method: "POST",
+                    headers: {
+                        ...API_HEADERS(),
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify(currentPosition)
+                });
+
+                const result = await readResponse(response);
+
+                assignedAssembly = result.assembly || null;
+
+                if (assignedAssembly) {
+                    document.getElementById("myAssembly").textContent =
+                        assignedAssembly;
+
+                    document.getElementById("locationStatus").textContent =
+                        "GPS location verified successfully.";
+
+                    const select = document.getElementById("reportAssembly");
+                    select.innerHTML = "";
+
+                    const option = document.createElement("option");
+                    option.value = assignedAssembly;
+                    option.textContent = assignedAssembly;
+
+                    select.appendChild(option);
+                    select.disabled = true;
+
+                } else {
+                    document.getElementById("myAssembly").textContent =
+                        "Assembly not identified";
+
+                    document.getElementById("locationStatus").textContent =
+                        "Your location is outside the available assembly boundaries.";
+
+                    document.getElementById("reportAssembly").innerHTML =
+                        '<option value="">Assembly unavailable</option>';
+                }
+
+            } catch (error) {
+                console.error("GPS assignment failed:", error);
+
+                document.getElementById("locationStatus").textContent =
+                    error.message;
+
+                document.getElementById("locationStatus").style.color =
+                    "#c0392b";
+
+                await loadSavedProfile();
+
+            } finally {
+                locationRequestInProgress = false;
+            }
+        }
+
+
+        // =================================================
+        // LOAD SAVED PROFILE
+        // =================================================
+
+        async function loadSavedProfile() {
+            try {
+                const response = await fetch("/api/citizen/profile", {
+                    headers: API_HEADERS(),
+                    cache: "no-store"
+                });
+
+                const profile = await readResponse(response);
+
+                if (profile.assembly) {
+                    assignedAssembly = profile.assembly;
+
+                    document.getElementById("myAssembly").textContent =
+                        profile.assembly;
+
+                    const select = document.getElementById("reportAssembly");
+                    select.innerHTML = "";
+
+                    const option = document.createElement("option");
+                    option.value = profile.assembly;
+                    option.textContent = profile.assembly;
+
+                    select.appendChild(option);
+                    select.disabled = true;
+                } else {
+                    document.getElementById("myAssembly").textContent =
+                        "Not assigned";
+                }
+
+            } catch (error) {
+                console.error("Profile loading failed:", error);
+            }
+        }
+
+
+        // =================================================
+        // CITIZEN INBOX
+        // =================================================
+
+        async function loadInbox() {
+            const inbox = document.getElementById("inbox");
+
+            try {
+                const response = await fetch("/api/citizen/inbox", {
+                    headers: API_HEADERS(),
+                    cache: "no-store"
+                });
+
+                const alerts = await readResponse(response);
+
+                inbox.replaceChildren();
+
+                if (!Array.isArray(alerts) || alerts.length === 0) {
+                    inbox.textContent = "No alerts for your assembly yet.";
+                    return;
+                }
+
+                alerts.forEach(alert => {
+                    const card = document.createElement("div");
+
+                    Object.assign(card.style, {
+                        borderLeft: "4px solid #e74c3c",
+                        padding: "8px 10px",
+                        margin: "8px 0",
+                        background: "#fff6f5",
+                        borderRadius: "4px"
+                    });
+
+                    const assembly = document.createElement("strong");
+                    assembly.textContent = alert.assembly || "Assembly alert";
+
+                    const message = document.createElement("p");
+                    message.textContent = alert.message || "";
+                    message.style.margin = "6px 0";
+
+                    const time = document.createElement("small");
+                    time.textContent = alert.time || "";
+                    time.style.color = "#889";
+
+                    card.append(assembly, message, time);
+                    inbox.appendChild(card);
+                });
+
+            } catch (error) {
+                console.error("Inbox loading failed:", error);
+                inbox.textContent = "Unable to load alerts. Please try again.";
+            }
+        }
+
+
+        // =================================================
+        // SOS
+        // =================================================
+
+        async function sendSOS() {
+            const button = document.getElementById("sosButton");
+
+            if (button.disabled) return;
+
+            button.disabled = true;
+            button.textContent = "Sending SOS...";
+
+            try {
+                const position = await getGPSPosition();
+
+                currentPosition = {
+                    lat: position.coords.latitude,
+                    lon: position.coords.longitude
+                };
+
+                const response = await fetch("/api/citizen/sos", {
+                    method: "POST",
+                    headers: {
+                        ...API_HEADERS(),
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify(currentPosition)
+                });
+
+                const result = await readResponse(response);
+
+                assignedAssembly = result.sos?.assembly || assignedAssembly;
+
+                if (assignedAssembly) {
+                    document.getElementById("myAssembly").textContent =
+                        assignedAssembly;
+                }
+
+                setStatus(
+                    "sosStatus",
+                    "SOS received by the Authority Portal."
+                );
+
+            } catch (error) {
+                console.error("SOS submission failed:", error);
+                setStatus("sosStatus", error.message, true);
+
+            } finally {
+                button.disabled = false;
+                button.textContent = "Send SOS with my location";
+            }
+        }
+
+
+        // =================================================
+        // FLOOD REPORT
+        // =================================================
+
+        async function sendReport() {
+            const button = document.getElementById("reportButton");
+            const textElement = document.getElementById("reportText");
+
+            const assembly = assignedAssembly;
+            const text = textElement.value.trim();
+
+            if (!assembly) {
+                setStatus(
+                    "reportStatus",
+                    "Your GPS location must be matched to an assembly first.",
+                    true
+                );
+                return;
+            }
+
+            if (text.length < 3) {
+                setStatus(
+                    "reportStatus",
+                    "Please enter a report with at least 3 characters.",
+                    true
+                );
+                return;
+            }
+
+            if (button.disabled) return;
+
+            button.disabled = true;
+            button.textContent = "Submitting...";
+
+            try {
+                const response = await fetch("/api/citizen/report", {
+                    method: "POST",
+                    headers: {
+                        ...API_HEADERS(),
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        assembly,
+                        text
+                    })
+                });
+
+                await readResponse(response);
+
+                setStatus(
+                    "reportStatus",
+                    "Report submitted successfully to the authority."
+                );
+
+                textElement.value = "";
+
+            } catch (error) {
+                console.error("Report submission failed:", error);
+                setStatus("reportStatus", error.message, true);
+
+            } finally {
+                button.disabled = false;
+                button.textContent = "Submit Report";
+            }
+        }
+
+
+        // =================================================
+        // INITIALIZATION AND AUTO REFRESH
+        // =================================================
+
+        async function initializeCitizenPortal() {
+            await updateGPSLocation();
+            await loadSavedProfile();
+            await loadInbox();
+        }
+
+        initializeCitizenPortal();
+
+        // Refresh inbox every 30 seconds.
+        setInterval(loadInbox, 30000);
+
+        // Refresh GPS assignment periodically while the page is open.
+        setInterval(updateGPSLocation, 5 * 60 * 1000);
+    </script>
+</body>
+
+</html>

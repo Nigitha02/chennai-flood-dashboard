@@ -1,0 +1,17 @@
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Large datasets
+data/chennai_roads.geojson
+data/chennai_roads_elevation.geojson
+
+# Python generated files
+__pycache__/
+*.pyc
+venv/
+.venv/
+
+# IDE
+.vscode/

@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Authority — Chennai Flood Dashboard</title>
+
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@latest/dist/maplibre-gl.css">
+    <link rel="stylesheet" href="styles.css">
+
+    <script src="https://unpkg.com/maplibre-gl@latest/dist/maplibre-gl.js"></script>
+</head>
+
+<body>
+
+    <!-- Top bar -->
+    <div class="topbar">
+        <button class="icon-btn" type="button" onclick="toggleDrawer()" aria-label="Open menu">
+            ☰
+        </button>
+
+        <span class="title">Chennai Flood — Authority</span>
+
+        <button class="icon-btn" type="button" onclick="logout()">
+            Logout ⎋
+        </button>
+    </div>
+
+
+    <!-- Navigation drawer -->
+    <div id="drawer" class="drawer">
+        <a href="#" onclick="showMap();return false;">🗺 Live Map</a>
+        <a href="#" onclick="showPage('sos');return false;">🆘 SOS Received</a>
+        <a href="#" onclick="showPage('reports');return false;">📄 Reports Received</a>
+
+        <button class="nav" type="button" onclick="showPage('alert')">
+            📢 Send Alert
+        </button>
+    </div>
+
+
+    <!-- Map -->
+    <div id="map-wrap">
+        <div id="map"></div>
+
+        <div id="legend" style="
+                position:absolute;
+                bottom:20px;
+                left:20px;
+                background:#fff;
+                padding:10px;
+                border-radius:5px;
+                font-size:13px;
+                z-index:10;
+            ">
+            <div>
+                <span style="
+                    display:inline-block;
+                    width:12px;
+                    height:12px;
+                    border-radius:50%;
+                    background:#e74c3c;
+                    margin-right:6px;
+                "></span>
+                Flood risk within 15 min
+            </div>
+
+            <div>
+                <span style="
+                    display:inline-block;
+                    width:12px;
+                    height:12px;
+                    border-radius:50%;
+                    background:#3498db;
+                    margin-right:6px;
+                "></span>
+                Currently waterlogged
+            </div>
+
+            <div>
+                <span style="
+                    display:inline-block;
+                    width:12px;
+                    height:12px;
+                    border-radius:50%;
+                    background:#95a5a6;
+                    margin-right:6px;
+                "></span>
+                Normal
+            </div>
+        </div>
+    </div>
+
+
+    <!-- SOS panel -->
+    <div id="sos-view" class="card hidden">
+        <h2>🆘 SOS Received</h2>
+        <div id="sos-list" aria-live="polite">Loading...</div>
+    </div>
+
+
+    <!-- Reports panel -->
+    <div id="reports-view" class="card hidden">
+        <h2>📄 Reports Received</h2>
+        <div id="reports-list" aria-live="polite">Loading...</div>
+    </div>
+
+
+    <!-- Alert panel -->
+    <div id="alert-view" class="card hidden">
+        <h2>📢 Send Alert</h2>
+
+        <label for="assemblySelect">Assembly</label>
+        <select id="assemblySelect">
+            <option value="">Loading assemblies...</option>
+        </select>
+
+        <label for="phone">Mobile Number</label>
+        <input id="phone" type="tel" maxlength="20" placeholder="+91XXXXXXXXXX">
+
+        <label for="alertMsg">Message</label>
+        <textarea id="alertMsg" rows="4" maxlength="2000" placeholder="Enter the alert paragraph..."></textarea>
+
+        <button class="primary" id="sendAlertButton" type="button" onclick="sendAlert()">
+            Send Alert
+        </button>
+
+        <p id="alertStatus" style="font-size:13px" aria-live="polite"></p>
+    </div>
+
+
+    <!-- Map logic -->
+    <script src="app.js"></script>
+
+    <script>
+        "use strict";
+
+        // =================================================
+        // AUTHENTICATION GUARD
+        // =================================================
+
+        if (localStorage.getItem("role") !== "authority") {
+            window.location.replace("login.html");
+        }
+
+        const AUTH = () => ({
+            "X-User": localStorage.getItem("user") || "",
+            "X-Role": "authority"
+        });
+
+
+        // =================================================
+        // COMMON HELPERS
+        // =================================================
+
+        function logout() {
+            localStorage.removeItem("user");
+            localStorage.removeItem("role");
+            window.location.replace("login.html");
+        }
+
+        function toggleDrawer() {
+            document.getElementById("drawer").classList.toggle("open");
+        }
+
+        function setStatus(id, message, error = false) {
+            const element = document.getElementById(id);
+            element.textContent = message;
+            element.style.color = error ? "#c0392b" : "#2a8";
+        }
+
+        async function readResponse(response) {
+            let data = {};
+
+            try {
+                data = await response.json();
+            } catch {
+                data = {};
+            }
+
+            if (!response.ok) {
+                throw new Error(
+                    data.detail || data.message || `Request failed (${response.status})`
+                );
+            }
+
+            return data;
+        }
+
+
+        // =================================================
+        // PAGE NAVIGATION
+        // =================================================
+
+        function showMap() {
+            ["sos-view", "reports-view", "alert-view"].forEach(id => {
+                document.getElementById(id).classList.add("hidden");
+            });
+
+            document.getElementById("map-wrap").style.display = "block";
+            document.getElementById("drawer").classList.remove("open");
+
+            if (window.map && typeof window.map.resize === "function") {
+                window.map.resize();
+            }
+        }
+
+        function showPage(name) {
+            document.getElementById("map-wrap").style.display = "none";
+
+            ["sos-view", "reports-view", "alert-view"].forEach(id => {
+                document.getElementById(id).classList.add("hidden");
+            });
+
+            document.getElementById(name + "-view").classList.remove("hidden");
+            document.getElementById("drawer").classList.remove("open");
+
+            if (name === "sos") loadSOS();
+            if (name === "reports") loadReports();
+            if (name === "alert") loadAssemblies();
+        }
+
+
+        // =================================================
+        // SAFE TABLE HELPERS
+        // =================================================
+
+        function createCell(value) {
+            const cell = document.createElement("td");
+            cell.textContent =
+                value === null || value === undefined ? "—" : String(value);
+            return cell;
+        }
+
+        function createTable(headers, rows) {
+            const wrapper = document.createElement("div");
+            wrapper.className = "table-wrap";
+
+            const table = document.createElement("table");
+            const thead = document.createElement("thead");
+            const headerRow = document.createElement("tr");
+
+            headers.forEach(header => {
+                const th = document.createElement("th");
+                th.textContent = header;
+                headerRow.appendChild(th);
+            });
+
+            thead.appendChild(headerRow);
+
+            const tbody = document.createElement("tbody");
+
+            rows.forEach(values => {
+                const row = document.createElement("tr");
+
+                values.forEach(value => {
+                    row.appendChild(createCell(value));
+                });
+
+                tbody.appendChild(row);
+            });
+
+            table.append(thead, tbody);
+            wrapper.appendChild(table);
+
+            return wrapper;
+        }
+
+
+        // =================================================
+        // LOAD SOS
+        // =================================================
+
+        async function loadSOS() {
+            const container = document.getElementById("sos-list");
+            container.textContent = "Loading SOS records...";
+
+            try {
+                const response = await fetch("/api/authority/sos", {
+                    headers: AUTH(),
+                    cache: "no-store"
+                });
+
+                const list = await readResponse(response);
+
+                container.replaceChildren();
+
+                if (!Array.isArray(list) || list.length === 0) {
+                    container.textContent = "No SOS received yet.";
+                    return;
+                }
+
+                const rows = list.map(item => [
+                    item.id,
+                    item.citizen,
+                    item.assembly,
+                    Number.isFinite(Number(item.lat))
+                        ? Number(item.lat).toFixed(5)
+                        : "—",
+                    Number.isFinite(Number(item.lon))
+                        ? Number(item.lon).toFixed(5)
+                        : "—",
+                    item.time,
+                    item.status
+                ]);
+
+                container.appendChild(
+                    createTable(
+                        ["ID", "Citizen", "Assembly", "Latitude", "Longitude", "Time", "Status"],
+                        rows
+                    )
+                );
+
+            } catch (error) {
+                console.error("SOS loading failed:", error);
+                container.textContent = error.message;
+            }
+        }
+
+
+        // =================================================
+        // LOAD CITIZEN REPORTS
+        // =================================================
+
+        async function loadReports() {
+            const container = document.getElementById("reports-list");
+            container.textContent = "Loading reports...";
+
+            try {
+                const response = await fetch("/api/authority/reports", {
+                    headers: AUTH(),
+                    cache: "no-store"
+                });
+
+                const list = await readResponse(response);
+
+                container.replaceChildren();
+
+                if (!Array.isArray(list) || list.length === 0) {
+                    container.textContent = "No reports received yet.";
+                    return;
+                }
+
+                const rows = list.map(item => [
+                    item.id,
+                    item.citizen,
+                    item.assembly,
+                    item.text,
+                    item.time,
+                    item.status
+                ]);
+
+                container.appendChild(
+                    createTable(
+                        ["ID", "Citizen", "Assembly", "Report", "Time", "Status"],
+                        rows
+                    )
+                );
+
+            } catch (error) {
+                console.error("Report loading failed:", error);
+                container.textContent = error.message;
+            }
+        }
+
+
+        // =================================================
+        // LOAD ASSEMBLIES
+        // =================================================
+
+        async function loadAssemblies() {
+            const select = document.getElementById("assemblySelect");
+            select.innerHTML = '<option value="">Loading assemblies...</option>';
+
+            try {
+                const response = await fetch("/api/assemblies", {
+                    cache: "no-store"
+                });
+
+                const list = await readResponse(response);
+
+                select.replaceChildren();
+
+                const firstOption = document.createElement("option");
+                firstOption.value = "";
+                firstOption.textContent = "-- select assembly --";
+                select.appendChild(firstOption);
+
+                if (!Array.isArray(list) || list.length === 0) {
+                    firstOption.textContent = "No assemblies available";
+                    return;
+                }
+
+                list.forEach(assembly => {
+                    const option = document.createElement("option");
+                    option.value = assembly;
+                    option.textContent = assembly;
+                    select.appendChild(option);
+                });
+
+            } catch (error) {
+                console.error("Assembly loading failed:", error);
+                select.innerHTML = '<option value="">Unable to load assemblies</option>';
+                setStatus("alertStatus", error.message, true);
+            }
+        }
+
+
+        // =================================================
+        // SEND AUTHORITY ALERT
+        // =================================================
+
+        async function sendAlert() {
+            const button = document.getElementById("sendAlertButton");
+
+            const body = {
+                assembly: document.getElementById("assemblySelect").value,
+                phone: document.getElementById("phone").value.trim(),
+                message: document.getElementById("alertMsg").value.trim()
+            };
+
+            if (!body.assembly || !body.phone || !body.message) {
+                setStatus(
+                    "alertStatus",
+                    "Please fill all fields.",
+                    true
+                );
+                return;
+            }
+
+            if (!/^\+?[0-9\s-]{7,20}$/.test(body.phone)) {
+                setStatus(
+                    "alertStatus",
+                    "Enter a valid mobile number.",
+                    true
+                );
+                return;
+            }
+
+            if (button.disabled) return;
+
+            button.disabled = true;
+            button.textContent = "Publishing alert...";
+
+            try {
+                const response = await fetch("/api/authority/send-alert", {
+                    method: "POST",
+                    headers: {
+                        ...AUTH(),
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify(body)
+                });
+
+                const result = await readResponse(response);
+
+                setStatus(
+                    "alertStatus",
+                    result.message || "Alert published to the Citizen Portal inbox."
+                );
+
+                document.getElementById("alertMsg").value = "";
+
+            } catch (error) {
+                console.error("Alert publishing failed:", error);
+                setStatus("alertStatus", error.message, true);
+
+            } finally {
+                button.disabled = false;
+                button.textContent = "Send Alert";
+            }
+        }
+
+
+        // =================================================
+        // INITIALIZATION
+        // =================================================
+
+        window.addEventListener("resize", () => {
+            if (document.getElementById("map-wrap").style.display !== "none") {
+                if (window.map && typeof window.map.resize === "function") {
+                    window.map.resize();
+                }
+            }
+        });
+    </script>
+
+</body>
+
+</html>
